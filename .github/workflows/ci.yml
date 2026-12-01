@@ -7,14 +7,24 @@ on:
       - main
   workflow_dispatch:
 
+env:
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 libvulkan1 vulkan-tools mesa-vulkan-drivers
+
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -23,10 +33,48 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo check
-        run: cargo check
+        run: cargo check --workspace
 
       - name: cargo test
-        run: cargo test
+        run: cargo test --workspace
+
+  gui-snapshots:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 libvulkan1 vulkan-tools mesa-vulkan-drivers xvfb
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Render GUI scenes (headless)
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/gui
+          cargo build -p taskman-gui
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            target/debug/taskman-gui --snap artifacts/gui/summary.png --scene summary
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            target/debug/taskman-gui --snap artifacts/gui/cpu.png --scene cpu
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            target/debug/taskman-gui --snap artifacts/gui/processes.png --scene processes
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            target/debug/taskman-gui --tree artifacts/gui/summary.json --scene summary
+
+      - name: Upload GUI snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskman-gui-snapshots
+          path: artifacts/gui
+          if-no-files-found: error

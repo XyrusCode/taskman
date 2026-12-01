@@ -1,29 +1,15 @@
-use crate::model::{
-    AppData, ProcessEntry, ProcessGroup, ProcessSnapshot, SystemStats, Task, CPU_HISTORY_LEN,
-};
+use crate::model::{AppData, ProcessEntry, SystemStats, Task};
 use crate::storage::{load, save};
 use crossterm::event::{KeyCode, KeyEvent};
-use std::time::{SystemTime, UNIX_EPOCH};
+use taskman_core::system::SystemMonitor;
 
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
+pub use taskman_core::system::SortBy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Summary,
     Cpu,
     Processes,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SortBy {
-    Cpu,
-    Mem,
-    Name,
 }
 
 pub struct App {
@@ -37,18 +23,15 @@ pub struct App {
     pub status: String,
     pub input: String,
     pub input_mode: bool,
-    pub sys: sysinfo::System,
+    monitor: SystemMonitor,
 }
 
 impl App {
     pub fn new() -> std::io::Result<Self> {
         let data = load()?;
-        let mut sys = sysinfo::System::new_all();
-        sys.refresh_all();
-
-        let core_count = sys.cpus().len();
-        let mut stats = SystemStats::new(core_count);
-        Self::gather_stats(&mut sys, &mut stats);
+        let mut monitor = SystemMonitor::new();
+        let mut stats = SystemStats::new(monitor.core_count());
+        monitor.refresh_stats(&mut stats);
 
         Ok(App {
             data,
@@ -61,7 +44,7 @@ impl App {
             status: String::new(),
             input: String::new(),
             input_mode: false,
-            sys,
+            monitor,
         })
     }
 
@@ -126,98 +109,11 @@ impl App {
         }
     }
 
-    // ---- System stats ----
-
-    fn gather_stats(sys: &mut sysinfo::System, stats: &mut SystemStats) {
-        sys.refresh_cpu_all();
-        sys.refresh_memory();
-
-        stats.cpu_percent = sys.global_cpu_usage();
-        stats.cpu_per_core = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
-        stats.mem_used = sys.used_memory();
-        stats.mem_total = sys.total_memory();
-        stats.swap_used = sys.used_swap();
-        stats.swap_total = sys.total_swap();
-        let load = sysinfo::System::load_average();
-        stats.load_1m = load.one;
-        stats.load_5m = load.five;
-        stats.load_15m = load.fifteen;
-        stats.process_count = sys.processes().len();
-        stats.uptime_secs = sysinfo::System::uptime();
-
-        // Roll CPU history.
-        stats.cpu_history.push_back(stats.cpu_percent);
-        if stats.cpu_history.len() > CPU_HISTORY_LEN {
-            stats.cpu_history.pop_front();
-        }
-
-        // Roll per-core history.
-        for (i, core) in sys.cpus().iter().enumerate() {
-            if i < stats.per_core_history.len() {
-                stats.per_core_history[i].push_back(core.cpu_usage());
-                if stats.per_core_history[i].len() > CPU_HISTORY_LEN {
-                    stats.per_core_history[i].pop_front();
-                }
-            }
-        }
-    }
-
     pub fn refresh_all(&mut self) -> std::io::Result<()> {
-        Self::gather_stats(&mut self.sys, &mut self.stats);
+        self.monitor.refresh_stats(&mut self.stats);
+        self.processes = self.monitor.refresh_processes(self.sort_by);
 
-        // Refresh processes (grouped apps-first).
-        self.sys
-            .refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        let entries: Vec<ProcessEntry> = self
-            .sys
-            .processes()
-            .iter()
-            .map(|(pid, proc)| {
-                let cmdline = Self::cmdline_str(proc);
-                let exe = Self::exe_str(proc);
-                let group =
-                    Self::classify_group(proc.name().to_string_lossy().as_ref(), &cmdline, &exe);
-                ProcessEntry {
-                    pid: pid.as_u32(),
-                    name: proc.name().to_string_lossy().to_string(),
-                    cmdline,
-                    exe,
-                    cpu_percent: proc.cpu_usage(),
-                    mem_bytes: proc.memory(),
-                    status: format!("{:?}", proc.status()),
-                    group,
-                }
-            })
-            .collect();
-
-        let mut apps: Vec<ProcessEntry> = Vec::new();
-        let mut background: Vec<ProcessEntry> = Vec::new();
-        for e in entries {
-            match e.group {
-                ProcessGroup::Application => apps.push(e),
-                ProcessGroup::Background => background.push(e),
-            }
-        }
-        let sort = |v: &mut Vec<ProcessEntry>| match self.sort_by {
-            SortBy::Cpu => v.sort_by(|a, b| {
-                b.cpu_percent
-                    .partial_cmp(&a.cpu_percent)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            }),
-            SortBy::Mem => v.sort_by_key(|a| std::cmp::Reverse(a.mem_bytes)),
-            SortBy::Name => v.sort_by(|a, b| a.name.cmp(&b.name)),
-        };
-        sort(&mut apps);
-        sort(&mut background);
-
-        self.processes = apps;
-        self.processes.append(&mut background);
-
-        // Keep a rolling snapshot history (cap at 60 samples ~ 1 minute at 1s ticks).
-        let snapshot = ProcessSnapshot {
-            timestamp: now_secs(),
-            processes: self.processes.clone(),
-        };
+        let snapshot = SystemMonitor::snapshot(&self.processes);
         self.data.snapshots.push(snapshot);
         if self.data.snapshots.len() > 60 {
             let drop = self.data.snapshots.len() - 60;
@@ -230,86 +126,6 @@ impl App {
         Ok(())
     }
 
-    fn classify_group(name: &str, cmdline: &str, exe: &str) -> ProcessGroup {
-        let lower = name.to_lowercase();
-        let cmd_lower = cmdline.to_lowercase();
-        let exe_lower = exe.to_lowercase();
-
-        let background_markers = [
-            "kthreadd",
-            "ksoftirqd",
-            "migration",
-            "rcu",
-            "watchdog",
-            "systemd",
-            "dbus",
-            "udisks",
-            "accounts",
-            "polkit",
-            "chrony",
-            "irqbalance",
-            "vmstat",
-            "snapd",
-        ];
-        if background_markers
-            .iter()
-            .any(|m| lower.contains(m) || cmd_lower.contains(m))
-        {
-            return ProcessGroup::Background;
-        }
-
-        let app_markers = [
-            "code",
-            "opencode",
-            "ai.opencode",
-            "vim",
-            "nvim",
-            "emacs",
-            "nano",
-            "firefox",
-            "chrome",
-            "chromium",
-            "gnome-terminal",
-            "konsole",
-            "kitty",
-            "alacritty",
-            "wezterm",
-            "tilix",
-            "nautilus",
-            "dolphin",
-            "thunderbird",
-            "spotify",
-            "discord",
-            "telegram",
-        ];
-        if app_markers
-            .iter()
-            .any(|m| lower.contains(m) || cmd_lower.contains(m) || exe_lower.contains(m))
-        {
-            return ProcessGroup::Application;
-        }
-
-        if !cmdline.is_empty() && !lower.starts_with('[') {
-            return ProcessGroup::Application;
-        }
-
-        ProcessGroup::Background
-    }
-
-    fn cmdline_str(proc: &sysinfo::Process) -> String {
-        proc.cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
-
-    fn exe_str(proc: &sysinfo::Process) -> String {
-        proc.exe()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default()
-    }
-
     pub fn selected_process(&self) -> Option<&ProcessEntry> {
         self.processes.get(self.proc_selected)
     }
@@ -317,10 +133,7 @@ impl App {
     pub fn kill_selected(&mut self) {
         if let Some(proc) = self.selected_process() {
             let pid = proc.pid;
-            let killed = match self.sys.process(sysinfo::Pid::from_u32(proc.pid)) {
-                Some(p) => p.kill(),
-                None => false,
-            };
+            let killed = self.monitor.kill(pid);
             if killed {
                 self.set_status(format!("Killed PID {}", pid));
             } else {

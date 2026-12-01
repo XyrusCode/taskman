@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0-dev.1]
+- Native Rune GPU GUI (`taskman-gui`) alongside the existing TUI (`taskman`)
+- Workspace refactor: shared `taskman-core` (model, storage, sysinfo monitor) used by TUI and GUI
+- GUI views: Summary (CPU/MEM/SWAP gauges, system info, task list), CPU (overall + per-core utilization), Processes (grouped Applications/Background table, sort, kill)
+- Timer-driven 1s refresh with process refresh skipped when Processes view is not active
+- CI: workspace fmt/clippy/check/test on Linux with Rune deps; headless Rune scene snapshots uploaded as artifacts
+- Release: cross-platform GUI packaging (Linux .deb, Windows NSIS .exe, macOS .dmg) + TUI Linux binary, R2 mirror
+- No local builds/tests/snaps: CI is the source of truth
+
 ## [0.4.0]
 - TMOG-style views: Summary, CPU, Processes (1/2/3, Tab to cycle)
 - Summary: CPU, MEM, SWAP gauges + load avg, process count, uptime, tasks
