@@ -175,30 +175,38 @@ impl AppState {
     }
 }
 
-fn on_key(s: &mut AppState, key: &KeyEvent) {
+fn on_key(s: &mut AppState, key: &KeyEvent, _tx: &mut Tx) -> bool {
     if s.adding_task {
-        match key.key {
+        match &key.key {
             Key::Escape => {
                 s.adding_task = false;
                 s.task_input = TextEdit::new("");
                 s.set_status("Add task cancelled");
+                return true;
             }
-            Key::Enter => s.add_task(),
-            _ => {}
+            Key::Enter => {
+                s.add_task();
+                return true;
+            }
+            _ => return false,
         }
-        return;
     }
 
-    match key.key {
-        Key::Character(ref c) if c == "q" => std::process::exit(0),
-        Key::Character(ref c) if c == "1" => s.view = View::Summary,
-        Key::Character(ref c) if c == "2" => {
+    match &key.key {
+        Key::Text(c) if c.as_str() == "q" => std::process::exit(0),
+        Key::Text(c) if c.as_str() == "1" => {
+            s.view = View::Summary;
+            return true;
+        }
+        Key::Text(c) if c.as_str() == "2" => {
             s.view = View::Cpu;
             s.refresh_stats();
+            return true;
         }
-        Key::Character(ref c) if c == "3" => {
+        Key::Text(c) if c.as_str() == "3" => {
             s.view = View::Processes;
             s.refresh_processes();
+            return true;
         }
         Key::Tab => {
             s.view = match s.view {
@@ -209,44 +217,69 @@ fn on_key(s: &mut AppState, key: &KeyEvent) {
             if s.view == View::Processes {
                 s.refresh_processes();
             }
+            return true;
         }
-        Key::Character(ref c) if c == "j" => move_down(s),
-        Key::ArrowDown => move_down(s),
-        Key::Character(ref c) if c == "k" => move_up(s),
-        Key::ArrowUp => move_up(s),
-        Key::Character(ref c) if c == "a" => {
+        Key::Text(c) if c.as_str() == "j" => {
+            move_down(s);
+            return true;
+        }
+        Key::Down => {
+            move_down(s);
+            return true;
+        }
+        Key::Text(c) if c.as_str() == "k" => {
+            move_up(s);
+            return true;
+        }
+        Key::Up => {
+            move_up(s);
+            return true;
+        }
+        Key::Text(c) if c.as_str() == "a" => {
             if s.view == View::Summary {
                 s.adding_task = true;
                 s.task_input = TextEdit::new("");
                 s.set_status("Type task title, Enter to add, Esc to cancel");
+                return true;
             }
         }
-        Key::Character(ref c) if c == "c" => {
+        Key::Text(c) if c.as_str() == "c" => {
             if s.view == View::Summary {
                 s.toggle_task();
+                return true;
             }
         }
         Key::Enter => {
             if s.view == View::Summary {
                 s.toggle_task();
+                return true;
             }
         }
-        Key::Character(ref c) if c == "d" || c == "x" => match s.view {
-            View::Summary => s.delete_task(),
-            View::Processes => s.kill_selected_process(),
+        Key::Text(c) if c.as_str() == "d" || c.as_str() == "x" => match s.view {
+            View::Summary => {
+                s.delete_task();
+                return true;
+            }
+            View::Processes => {
+                s.kill_selected_process();
+                return true;
+            }
             View::Cpu => {}
         },
-        Key::Character(ref c) if c == "s" => {
+        Key::Text(c) if c.as_str() == "s" => {
             if s.view == View::Processes {
                 s.cycle_sort();
+                return true;
             }
         }
-        Key::Character(ref c) if c == "r" => {
+        Key::Text(c) if c.as_str() == "r" => {
             s.refresh_all();
             s.set_status("Refreshed");
+            return true;
         }
         _ => {}
     }
+    false
 }
 
 fn move_down(s: &mut AppState) {
@@ -288,7 +321,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .key("titlebar")
             .h(44.0)
             .w_full()
-            .px(space::S4)
+            .px(16.0)
             .center_y()
             .justify_between()
             .fill(t.card)
@@ -369,8 +402,8 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .key("content")
             .grow(1.0)
             .min_h(0.0)
-            .px(space::S5)
-            .py(space::S4)
+            .px(20.0)
+            .py(16.0)
             .gap(space::S3)
             .child(content),
     );
@@ -381,7 +414,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 }
 
 fn summary_view(s: &AppState, t: tok::Theme) -> El {
-    let mut root = col().key("summary").w_full().gap(space::S4);
+    let mut root = col().key("summary").w_full().gap(16.0);
 
     root = root.child(section_title("Summary", t));
 
@@ -605,7 +638,7 @@ fn task_row(task: &Task, selected: bool, id: u64, t: tok::Theme) -> El {
 }
 
 fn cpu_view(s: &AppState, t: tok::Theme) -> El {
-    let mut root = col().key("cpu-view").w_full().gap(space::S4);
+    let mut root = col().key("cpu-view").w_full().gap(16.0);
     root = root.child(section_title("CPU", t));
 
     let overall = &s.stats;
@@ -886,7 +919,7 @@ fn status_bar(s: &AppState, t: tok::Theme) -> El {
         .key("status")
         .h(32.0)
         .w_full()
-        .px(space::S4)
+        .px(16.0)
         .center_y()
         .justify_between()
         .fill(t.card)
@@ -1023,16 +1056,11 @@ pub fn run() {
                 s.refresh_processes();
             }),
         ],
-        ..AppSpec::new(
-            "taskman",
-            (1180.0, 760.0),
-            move || AppState::new(init_waker.clone()),
-            view,
-        )
+        ..AppSpec::new("taskman", (1180.0, 760.0), || unreachable!(), view)
     };
     spec.on_key = Some(on_key);
-    spec.setup = Some(move |_, wk| {
-        *waker.lock().unwrap() = Some(wk);
+    spec.setup = Some(|s: &mut AppState, wk: Waker| {
+        *s.waker.lock().unwrap() = Some(wk);
     });
     spec.poll = Some(|s: &mut AppState, _, _tx: &mut Tx| {
         let before = s.last_refresh;
@@ -1040,5 +1068,8 @@ pub fn run() {
         s.last_refresh != before
     });
 
-    App::new(spec).titlebar(Titlebar::new(44.0)).run();
+    App::new(spec)
+        .titlebar(Titlebar::new(44.0))
+        .init(move || AppState::new(init_waker))
+        .run();
 }
