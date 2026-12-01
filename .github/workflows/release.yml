@@ -1,11 +1,7 @@
 name: Release
 
-# Releases are driven by the version number: bumping `version` in
-# Cargo.toml and landing it on main auto-triggers a build and publishes
-# v<version>. The `check` job makes this idempotent — it only releases
-# when no release for that version exists yet, so unrelated edits to
-# Cargo.toml (or re-runs) never re-release. `workflow_dispatch` allows a
-# manual run for the current version if a release attempt needs to be retried.
+# Bump version in Cargo.toml and land on main to release. Idempotent.
+# Builds the TUI binary and the Rune GUI packages on Linux, Windows, macOS.
 
 on:
   push:
@@ -13,10 +9,14 @@ on:
       - main
     paths:
       - Cargo.toml
+      - crates/**/Cargo.toml
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   check:
@@ -24,6 +24,7 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       release: ${{ steps.resolve.outputs.release }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,10 +33,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version=$(grep -E '^version = ' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          version=$(grep -E '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # A version number is used once, ever. Publishing under an existing
-          # number is skipped and the change ships with no download.
+          if echo "$version" | grep -qE '-(alpha|beta|rc|dev)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
           highest=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -1)
           if [ -n "$highest" ] && [ "$version" != "$highest" ] && [ "$(printf '%s\n%s\n' "$version" "$highest" | sort -V | tail -1)" = "$highest" ]; then
             echo "::error::Version $version is not above the latest release ($highest). A version number is used once: pick a higher one."
@@ -49,12 +53,28 @@ jobs:
             echo "New version v$version — a release will be built."
           fi
 
-  release:
+  build:
     needs: check
     if: needs.check.outputs.release == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-15-intel
+            target: macos
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 libvulkan1 vulkan-tools
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -62,11 +82,138 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build release binary
-        run: cargo build --release
+      - name: Build TUI (Linux)
+        if: runner.os == 'Linux'
+        run: cargo build --release -p taskman
+
+      - name: Build GUI
+        run: cargo build --release -p taskman-gui
+
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.check.outputs.version }}"
+          mkdir -p dist
+          cp target/release/taskman "dist/taskman-${version}-linux-x86_64"
+          chmod +x "dist/taskman-${version}-linux-x86_64"
+
+          root="pkg"
+          rm -rf "$root"
+          mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications"
+          cp target/release/taskman-gui "$root/usr/bin/taskman-gui"
+          chmod +x "$root/usr/bin/taskman-gui"
+          cat > "$root/usr/share/applications/taskman-gui.desktop" <<EOF
+          [Desktop Entry]
+          Name=taskman
+          Comment=Lightweight task manager GUI
+          Exec=taskman-gui
+          Terminal=false
+          Type=Application
+          Categories=Utility;System;
+          EOF
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: taskman-gui
+          Version: $version
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Prince Shammah <me@xyruscode.com>
+          Description: taskman native GUI
+           Lightweight task manager and system monitor.
+          EOF
+          dpkg-deb --build "$root" "dist/taskman-gui_${version}_amd64.deb"
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ needs.check.outputs.version }}"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/taskman-gui.exe dist/taskman-gui.exe
+          choco install nsis -y --no-progress
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { $makensis = "C:\Program Files\NSIS\makensis.exe" }
+          @"
+          !define VERSION "$version"
+          OutFile "dist\taskman-gui_${version}_x64-setup.exe"
+          InstallDir "`$PROGRAMFILES64\taskman-gui"
+          RequestExecutionLevel admin
+          Page directory
+          Page instfiles
+          Section "Install"
+            SetOutPath "`$INSTDIR"
+            File "dist\taskman-gui.exe"
+            WriteUninstaller "`$INSTDIR\uninstall.exe"
+            CreateShortcut "`$DESKTOP\taskman.lnk" "`$INSTDIR\taskman-gui.exe"
+            CreateDirectory "`$SMPROGRAMS\taskman"
+            CreateShortcut "`$SMPROGRAMS\taskman\taskman.lnk" "`$INSTDIR\taskman-gui.exe"
+          SectionEnd
+          Section "Uninstall"
+            Delete "`$INSTDIR\taskman-gui.exe"
+            Delete "`$INSTDIR\uninstall.exe"
+            Delete "`$DESKTOP\taskman.lnk"
+            Delete "`$SMPROGRAMS\taskman\taskman.lnk"
+            RMDir "`$SMPROGRAMS\taskman"
+            RMDir "`$INSTDIR"
+          SectionEnd
+          "@ | Set-Content -Encoding ASCII installer.nsi
+          & $makensis installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist\taskman-gui.exe
+
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.check.outputs.version }}"
+          mkdir -p dist
+          app="dist/taskman.app"
+          mkdir -p "$app/Contents/MacOS"
+          cp target/release/taskman-gui "$app/Contents/MacOS/taskman-gui"
+          chmod +x "$app/Contents/MacOS/taskman-gui"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>taskman</string>
+            <key>CFBundleDisplayName</key><string>taskman</string>
+            <key>CFBundleExecutable</key><string>taskman-gui</string>
+            <key>CFBundleIdentifier</key><string>com.xyruscode.taskman</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+          </dict></plist>
+          EOF
+          codesign --force --deep --sign - "$app"
+          hdiutil create -volname "taskman" -srcfolder "$app" -ov -format UDZO "dist/taskman-gui_${version}_x64.dmg"
+          rm -rf "$app"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Extract release notes
         id: notes
+        shell: bash
         run: |
           version="${{ needs.check.outputs.version }}"
           body=$(awk -v v="$version" '
@@ -78,7 +225,7 @@ jobs:
             found { print }
           ' CHANGELOG.md)
           if [ -z "$body" ]; then
-            body="No release notes available for v$version."
+            body="taskman v$version"
           fi
           {
             echo "body<<EOF"
@@ -91,30 +238,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version="${{ needs.check.outputs.version }}"
-          gh release create "v$version" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "taskman v$version" \
-            --notes "${{ steps.notes.outputs.body }}" \
-            --target main \
-            --draft=false \
-            --prerelease=false \
-            target/release/taskman
+          prerelease="${{ needs.check.outputs.prerelease }}"
+          args=(--repo "$GITHUB_REPOSITORY" --title "taskman v$version" --notes "${{ steps.notes.outputs.body }}" --target main)
+          if [ "$prerelease" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "v$version" "${args[@]}" dist/*
 
   mirror:
-    needs: [release, check]
-    if: always() && needs.check.outputs.release == 'true'
+    needs: [check, publish]
+    if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download release asset
+      - name: Download release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
-          gh release download "v${{ needs.check.outputs.version }}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --dir dist
+          gh release download "v${{ needs.check.outputs.version }}" --repo "$GITHUB_REPOSITORY" --dir dist
 
       - name: Upload to Cloudflare R2
         env:

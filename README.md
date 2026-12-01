@@ -1,65 +1,67 @@
 # taskman
 
-Lightweight terminal task manager — task list + process monitor — built in Rust.
+Lightweight task manager — TUI + native Rune GPU GUI — built in Rust.
 
 Aim: a task manager that doesn't increase your load just by being opened. Small
 footprint, instant startup, timer-driven refresh (no busy polling), and JSON
 persistence with no SQL engine or migrations.
 
-Inspired by Dave Plummer's original Windows Task Manager (~80 KB, every
-allocation accounted for, skip work the user can't see).
+## What's included
+
+- **`taskman` (TUI)**: terminal UI built with ratatui/crossterm.
+- **`taskman-gui` (GUI)**: native GPU-rendered desktop GUI built with [Anomaly Rune](https://github.com/anomalyco/rune), no webview.
+
+Both share `taskman-core` for model, storage, and sysinfo monitoring.
 
 ## Features
 
-- **Summary** (default): CPU, MEM, SWAP gauges, load avg, uptime, task counts — like TMOG's Performance view
-- **CPU**: overall CPU sparkline + per-core utilization sparklines (CSP per-core)
-- **Processes**: grouped Applications/Background list with cmdlines, sorting
-- **Task list**: add, complete, delete (on Summary view)
-- **Process grouping**: Applications vs Background sections — user sessions like `ai.opencode` are identifiable
-- **● / ○ markers**: ● = Application, ○ = Background, on every process row
-- **Keyboard-driven**: `j`/`k` navigate, `1`/`2`/`3` switch views, `q` quits
+- **Summary**: CPU, MEM, SWAP gauges, load avg, uptime, process/task counts, task list
+- **CPU**: overall CPU utilization + per-core utilization
+- **Processes**: grouped Applications/Background list with cmdlines, sorting, kill
+- **Tasks**: add, complete, delete (Summary view)
+- **● / ○ markers**: Application vs Background process grouping
+- **Timer-driven refresh**: 1s tick, no busy polling; process refresh only when needed/visible
+- **JSON persistence**: `~/.local/share/taskman/data.json`
 
-## Keys
+## Keyboard shortcuts
 
 | Key | Action |
 |-----|--------|
 | `1` / `2` / `3` | Switch Summary / CPU / Processes |
 | `Tab` | Cycle views |
-| `j` / `Up` | Move selection up |
-| `k` / `Down` | Move selection down |
-| `a` | Start adding a task (Enter to confirm, Esc to cancel) |
-| `c` / `Enter` | Complete / reopen selected task (Summary) |
+| `j` / `k` or arrows | Move selection |
+| `a` | Add task (Summary) |
+| `c` / `Enter` | Complete / reopen task (Summary) |
 | `d` / `x` | Delete task (Summary) / kill process (Processes) |
 | `s` | Cycle process sort (CPU → MEM → NAME) |
-| `r` | Refresh system stats |
+| `r` | Refresh |
 | `q` | Quit |
 
-## Build & run
+## Build & verification
 
-```sh
-cargo build --release
-./target/release/taskman
-```
+**No local builds/tests/snaps.** CI is the source of truth. Push a branch, open a PR, and watch GitHub Actions.
 
-## Keys
-
-| Key | Action |
-|-----|--------|
-| `1` / `2` | Switch to Tasks / Processes view |
-| `Tab` | Toggle between views |
-| `j` / `Down` | Move selection down |
-| `k` / `Up` | Move selection up |
-| `a` | Start adding a task (Enter to confirm, Esc to cancel) |
-| `c` / `Enter` | Complete / reopen selected task |
-| `d` / `x` | Delete selected task (Tasks) / kill selected process (Processes) |
-| `s` | Cycle process sort (CPU → MEM → NAME) |
-| `r` | Refresh process list |
-| `q` | Quit |
+CI runs:
+- `cargo fmt --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo check --workspace`
+- `cargo test --workspace`
+- Headless Rune GUI scene snapshots (`--snap`/`--tree`) uploaded as artifacts
 
 ## Release
 
-Bump `version` in `Cargo.toml`, land on `main`. GitHub Actions builds the Linux
-binary, creates the release, and mirrors it to Cloudflare R2.
+Bump `version` in `Cargo.toml` (`workspace.package.version`) and land on `main`. GitHub Actions builds:
+
+- Linux TUI binary: `taskman-<version>-linux-x86_64`
+- Linux GUI: `taskman-gui_<version>_amd64.deb`
+- Windows GUI: `taskman-gui_<version>_x64-setup.exe`
+- macOS GUI: `taskman-gui_<version>_x64.dmg`
+
+Artifacts are published to GitHub Releases and mirrored to Cloudflare R2 under `taskman-releases/v<VERSION>/`.
+
+## Rules
+
+- See [AGENTS.md](AGENTS.md) for repo rules, Rune pin/patch policy, and CI-only workflow.
 
 ## License
 

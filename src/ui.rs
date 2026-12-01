@@ -112,7 +112,7 @@ fn draw_summary(f: &mut Frame, app: &App, area: Rect) {
             app.data.tasks.len(),
             app.data.tasks.iter().filter(|t| t.completed).count()
         ),
-        "Version:         v0.4.0".to_string(),
+        "Version:         v0.5.0".to_string(),
     ];
     let info_text = info.join("\n");
     let info_block =
@@ -368,7 +368,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
 fn draw_status(f: &mut Frame, app: &App, area: Rect) {
     let text = match app.view {
         View::Summary => format!(
-            "Tasks: {} ({} done)  |  CPU {:.1}%  |  MEM {:.1}%  |  v0.4.0  |  {}",
+            "Tasks: {} ({} done)  |  CPU {:.1}%  |  MEM {:.1}%  |  v0.5.0  |  {}",
             app.data.tasks.len(),
             app.data.tasks.iter().filter(|t| t.completed).count(),
             app.stats.cpu_percent,
@@ -376,13 +376,13 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
             app.status
         ),
         View::Cpu => format!(
-            "CPU {:.1}%  |  {} cores  |  v0.4.0  |  {}",
+            "CPU {:.1}%  |  {} cores  |  v0.5.0  |  {}",
             app.stats.cpu_percent,
             app.stats.cpu_per_core.len(),
             app.status
         ),
         View::Processes => format!(
-            "Processes: {}  |  CPU {:.1}%  |  MEM {:.1}%  |  v0.4.0  |  {}",
+            "Processes: {}  |  CPU {:.1}%  |  MEM {:.1}%  |  v0.5.0  |  {}",
             app.processes.len(),
             app.stats.cpu_percent,
             app.stats.mem_percent(),
