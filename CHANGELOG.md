@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.5.0-dev.2]
+- Fix Windows release build by committing Cargo.lock for deterministic dependency resolution
+
 ## [0.5.0-dev.1]
 - Native Rune GPU GUI (`taskman-gui`) alongside the existing TUI (`taskman`)
 - Workspace refactor: shared `taskman-core` (model, storage, sysinfo monitor) used by TUI and GUI
