@@ -201,7 +201,7 @@ jobs:
 
   publish:
     needs: [check, build]
-    if: needs.check.outputs.release == 'true'
+    if: always() && needs.check.outputs.release == 'true' && needs.check.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -247,7 +247,7 @@ jobs:
 
   mirror:
     needs: [check, publish]
-    if: needs.check.outputs.release == 'true'
+    if: always() && needs.check.outputs.release == 'true' && needs.check.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
