@@ -307,7 +307,7 @@ fn move_up(s: &mut AppState) {
 }
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let t = design::theme();
+    let t = design::theme(cx.system_dark());
 
     let mut root = col().key("window").w_full().h_full().fill(t.bg);
 
@@ -324,7 +324,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 row()
                     .gap(space::S2)
                     .center_y()
-                    .child(design::heading("taskman", design::ACCENT))
+                    .child(design::title("taskman", t.accent))
                     .child(
                         text("SYSTEM CONTROL")
                             .font(type_::LABEL)
@@ -333,7 +333,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             )
             .child(
                 text(format!("v{}", env!("CARGO_PKG_VERSION")))
-                    .font(type_::LABEL)
+                    .font(type_::META)
                     .color(t.text_secondary),
             ),
     );
@@ -378,7 +378,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     rail = rail.child(el().grow(1.0));
     rail = rail.child(
-        text("1/2/3 views  ·  j/k navigate  ·  q quit")
+        text("1/2/3 views  ·  j/k navigate  ·  r refresh  ·  q quit")
             .font(type_::LABEL)
             .color(t.text_secondary)
             .px(space::S2),
@@ -604,9 +604,7 @@ fn task_row(task: &Task, selected: bool, id: u64, t: Theme) -> El {
         })
         .child(text(marker).font(type_::BODY).color(color))
         .child(
-            text(task.title.clone())
-                .font(type_::BODY)
-                .color(color)
+            design::body(task.title.clone(), color)
                 .grow(1.0)
                 .shrink(),
         )
@@ -659,7 +657,7 @@ fn core_row(i: usize, usage: f32, ratio: f32, t: Theme) -> El {
         .center_y()
         .child(
             text(format!("CPU {i:>2}"))
-                .font(type_::LABEL)
+                .font(type_::NUMERIC)
                 .color(t.text_secondary)
                 .w(64.0),
         )
@@ -673,7 +671,7 @@ fn core_row(i: usize, usage: f32, ratio: f32, t: Theme) -> El {
         )
         .child(
             text(format!("{usage:>5.1}%"))
-                .font(type_::LABEL)
+                .font(type_::NUMERIC)
                 .color(t.text)
                 .w(56.0),
         )
@@ -793,7 +791,7 @@ fn processes_view(s: &AppState, t: Theme) -> El {
                 text(format!("{label} ({count})"))
                     .key(format!("group-{label}"))
                     .font(type_::LABEL)
-                    .color(design::ACCENT)
+                    .color(t.accent)
                     .px(space::S2)
                     .py(space::S1),
             );
@@ -850,7 +848,7 @@ fn process_row(p: &ProcessEntry, selected: bool, index: usize, t: Theme) -> El {
         )
         .child(
             text(format!("{pid}"))
-                .font(type_::LABEL)
+                .font(type_::NUMERIC)
                 .color(t.text_secondary)
                 .w(64.0),
         )
@@ -870,13 +868,13 @@ fn process_row(p: &ProcessEntry, selected: bool, index: usize, t: Theme) -> El {
         )
         .child(
             text(format!("{:.1}", p.cpu_percent))
-                .font(type_::LABEL)
+                .font(type_::NUMERIC)
                 .color(t.text)
                 .w(64.0),
         )
         .child(
             text(format!("{mem_mb} MB"))
-                .font(type_::LABEL)
+                .font(type_::NUMERIC)
                 .color(t.text)
                 .w(72.0),
         )
@@ -904,7 +902,7 @@ fn status_bar(s: &AppState, t: Theme) -> El {
                 s.stats.mem_percent(),
                 s.stats.process_count
             ))
-            .font(type_::LABEL)
+            .font(type_::NUMERIC)
             .color(t.text_secondary),
         )
 }
@@ -914,7 +912,7 @@ fn section_title(title: &str, t: Theme) -> El {
 }
 
 fn info_card(label: &str, value: String, t: Theme) -> El {
-    design::panel(format!("info-{label}"))
+    design::panel(format!("info-{label}"), t)
         .grow(1.0)
         .min_w(0.0)
         .h(72.0)
@@ -922,11 +920,11 @@ fn info_card(label: &str, value: String, t: Theme) -> El {
         .py(space::S2)
         .gap(space::S1)
         .child(design::label(label.to_string(), t.text_secondary))
-        .child(design::body(value, t.text))
+        .child(design::numeric(value, t.text))
 }
 
 fn gauge_card(label: &str, detail: String, ratio: f32, color: Color, t: Theme) -> El {
-    design::panel(format!("gauge-{label}"))
+    design::panel(format!("gauge-{label}"), t)
         .grow(1.0)
         .min_w(0.0)
         .px(space::S3)
@@ -937,7 +935,7 @@ fn gauge_card(label: &str, detail: String, ratio: f32, color: Color, t: Theme) -
                 .w_full()
                 .justify_between()
                 .child(design::label(label.to_string(), t.text_secondary))
-                .child(design::label(detail, t.text)),
+                .child(design::numeric(detail, t.text)),
         )
         .child(bar(ratio, color, t))
 }
@@ -977,12 +975,12 @@ fn action_button(
         .center()
         .radius(radius::MD)
         .fill(if primary {
-            design::ACCENT
+            t.accent
         } else {
             t.control_off
         })
         .hover(if primary {
-            design::ACCENT.alpha(0.88)
+            t.accent.alpha(0.88)
         } else {
             t.hover
         })
@@ -992,7 +990,7 @@ fn action_button(
             text(label.to_string())
                 .font(type_::LABEL)
                 .color(if primary {
-                    design::TEXT_ON_ACCENT
+                    t.on_accent
                 } else {
                     t.text
                 })
@@ -1012,6 +1010,11 @@ pub fn run() {
 
     let init_waker = waker.clone();
     let mut spec = AppSpec::<AppState> {
+        fonts: &[
+            include_bytes!("../assets/fonts/geist.ttf") as &[u8],
+            include_bytes!("../assets/fonts/geist-mono.ttf") as &[u8],
+        ],
+        families: ("Geist", "Geist Mono"),
         scenes: &[
             ("summary", |s| {
                 s.view = View::Summary;
