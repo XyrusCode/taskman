@@ -603,11 +603,7 @@ fn task_row(task: &Task, selected: bool, id: u64, t: Theme) -> El {
             }
         })
         .child(text(marker).font(type_::BODY).color(color))
-        .child(
-            design::body(task.title.clone(), color)
-                .grow(1.0)
-                .shrink(),
-        )
+        .child(design::body(task.title.clone(), color).grow(1.0).shrink())
         .child(
             text(if task.completed { "done" } else { "open" })
                 .font(type_::LABEL)
@@ -628,9 +624,7 @@ fn cpu_view(s: &AppState, t: Theme) -> El {
         t,
     ));
 
-    root = root.child(
-        design::heading("Per-core utilization", t.text),
-    );
+    root = root.child(design::heading("Per-core utilization", t.text));
 
     let mut cores = col().key("cores").w_full().gap(space::S2);
     for (i, usage) in s.stats.cpu_per_core.iter().enumerate() {
@@ -661,14 +655,7 @@ fn core_row(i: usize, usage: f32, ratio: f32, t: Theme) -> El {
                 .color(t.text_secondary)
                 .w(64.0),
         )
-        .child(
-            bar(
-                ratio,
-                design::MEMORY,
-                t,
-            )
-            .grow(1.0),
-        )
+        .child(bar(ratio, design::MEMORY, t).grow(1.0))
         .child(
             text(format!("{usage:>5.1}%"))
                 .font(type_::NUMERIC)
@@ -950,8 +937,7 @@ fn bar(ratio: f32, color: Color, t: Theme) -> El {
         .radius(radius::XS)
         .fill(t.control_off)
         .child(
-            el()
-                .h(design::BAR_HEIGHT)
+            el().h(design::BAR_HEIGHT)
                 .radius(radius::XS)
                 .fill(color)
                 .grow(filled),
@@ -974,11 +960,7 @@ fn action_button(
         .px(space::S3)
         .center()
         .radius(radius::MD)
-        .fill(if primary {
-            t.accent
-        } else {
-            t.control_off
-        })
+        .fill(if primary { t.accent } else { t.control_off })
         .hover(if primary {
             t.accent.alpha(0.88)
         } else {
@@ -989,11 +971,7 @@ fn action_button(
         .child(
             text(label.to_string())
                 .font(type_::LABEL)
-                .color(if primary {
-                    t.on_accent
-                } else {
-                    t.text
-                })
+                .color(if primary { t.on_accent } else { t.text })
                 .a11y_hidden(),
         )
 }

@@ -201,10 +201,7 @@ pub const fn theme(dark_mode: bool) -> Theme {
 }
 
 pub fn panel(key: impl Into<String>, palette: Theme) -> El {
-    col()
-        .key(key)
-        .radius(radius::MD)
-        .fill(palette.card)
+    col().key(key).radius(radius::MD).fill(palette.card)
 }
 
 pub fn heading(value: impl Into<String>, color: Color) -> El {
