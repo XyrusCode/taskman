@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.5.0-dev.3]
+- Dark terminal-inspired Rune GUI redesign with light/dark palettes, bundled Geist fonts, and numeric typography
+
 ## [0.5.0-dev.2]
 - Fix Windows release build by committing Cargo.lock for deterministic dependency resolution
 
