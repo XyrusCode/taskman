@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rune::tok::{self, radius, space, type_};
+use crate::design::{self, radius, space, type_, Theme};
 use rune::{
     col, el, row, text, text_input, App, AppSpec, Color, Cx, El, Key, KeyEvent, TextEdit, Titlebar,
     Tx, Waker,
@@ -306,22 +306,17 @@ fn move_up(s: &mut AppState) {
     }
 }
 
-fn accent() -> Color {
-    tok::accent(0, true)
-}
-
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let dark = cx.system_dark();
-    let t = tok::theme(dark);
+    let t = design::theme();
 
     let mut root = col().key("window").w_full().h_full().fill(t.bg);
 
     root = root.child(
         row()
             .key("titlebar")
-            .h(44.0)
+            .h(design::TITLEBAR_HEIGHT)
             .w_full()
-            .px(16.0)
+            .px(space::S4)
             .center_y()
             .justify_between()
             .fill(t.card)
@@ -329,9 +324,9 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 row()
                     .gap(space::S2)
                     .center_y()
-                    .child(text("taskman").font(type_::TITLE).color(t.text))
+                    .child(design::heading("taskman", design::ACCENT))
                     .child(
-                        text("lightweight system monitor")
+                        text("SYSTEM CONTROL")
                             .font(type_::LABEL)
                             .color(t.text_secondary),
                     ),
@@ -347,7 +342,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let mut rail = col()
         .key("rail")
-        .w(170.0)
+        .w(design::NAV_RAIL_WIDTH)
         .h_full()
         .py(space::S3)
         .px(space::S2)
@@ -383,7 +378,7 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     rail = rail.child(el().grow(1.0));
     rail = rail.child(
-        text("1/2/3 views • j/k move • r refresh • q quit")
+        text("1/2/3 views  ·  j/k navigate  ·  q quit")
             .font(type_::LABEL)
             .color(t.text_secondary)
             .px(space::S2),
@@ -402,8 +397,8 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .key("content")
             .grow(1.0)
             .min_h(0.0)
-            .px(20.0)
-            .py(16.0)
+            .px(space::CONTENT_X)
+            .py(space::CONTENT_Y)
             .gap(space::S3)
             .child(content),
     );
@@ -413,8 +408,8 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     root
 }
 
-fn summary_view(s: &AppState, t: tok::Theme) -> El {
-    let mut root = col().key("summary").w_full().gap(16.0);
+fn summary_view(s: &AppState, t: Theme) -> El {
+    let mut root = col().key("summary").w_full().gap(space::S4);
 
     root = root.child(section_title("Summary", t));
 
@@ -432,12 +427,7 @@ fn summary_view(s: &AppState, t: tok::Theme) -> El {
                 "CPU",
                 format!("{:.1}%", stats.cpu_percent),
                 cpu_ratio,
-                Color {
-                    r: 0.34,
-                    g: 0.74,
-                    b: 0.45,
-                    a: 1.0,
-                },
+                design::CPU,
                 t,
             ))
             .child(gauge_card(
@@ -449,12 +439,7 @@ fn summary_view(s: &AppState, t: tok::Theme) -> El {
                     stats.mem_total / 1_048_576
                 ),
                 mem_ratio,
-                Color {
-                    r: 0.36,
-                    g: 0.67,
-                    b: 0.90,
-                    a: 1.0,
-                },
+                design::MEMORY,
                 t,
             ))
             .child(gauge_card(
@@ -466,12 +451,7 @@ fn summary_view(s: &AppState, t: tok::Theme) -> El {
                     stats.swap_total / 1_048_576
                 ),
                 swap_ratio,
-                Color {
-                    r: 0.93,
-                    g: 0.74,
-                    b: 0.32,
-                    a: 1.0,
-                },
+                design::SWAP,
                 t,
             )),
     );
@@ -503,7 +483,7 @@ fn summary_view(s: &AppState, t: tok::Theme) -> El {
     root
 }
 
-fn tasks_section(s: &AppState, t: tok::Theme) -> El {
+fn tasks_section(s: &AppState, t: Theme) -> El {
     let mut section = col().key("tasks").w_full().gap(space::S2);
     section = section.child(
         row()
@@ -511,7 +491,7 @@ fn tasks_section(s: &AppState, t: tok::Theme) -> El {
             .w_full()
             .justify_between()
             .center_y()
-            .child(text("Tasks").font(type_::TITLE).color(t.text))
+            .child(design::heading("Tasks", t.text))
             .child(
                 row()
                     .gap(space::S2)
@@ -579,7 +559,7 @@ fn tasks_section(s: &AppState, t: tok::Theme) -> El {
         );
     }
 
-    let mut list = col().key("task-list").w_full().gap(2.0);
+    let mut list = col().key("task-list").w_full().gap(space::TIGHT);
     if s.data.tasks.is_empty() {
         list = list.child(
             text("No tasks yet. Press 'a' to add one.")
@@ -599,7 +579,7 @@ fn tasks_section(s: &AppState, t: tok::Theme) -> El {
     section
 }
 
-fn task_row(task: &Task, selected: bool, id: u64, t: tok::Theme) -> El {
+fn task_row(task: &Task, selected: bool, id: u64, t: Theme) -> El {
     let marker = if task.completed { "[x]" } else { "[ ]" };
     let color = if task.completed {
         t.text_secondary
@@ -637,8 +617,8 @@ fn task_row(task: &Task, selected: bool, id: u64, t: tok::Theme) -> El {
         )
 }
 
-fn cpu_view(s: &AppState, t: tok::Theme) -> El {
-    let mut root = col().key("cpu-view").w_full().gap(16.0);
+fn cpu_view(s: &AppState, t: Theme) -> El {
+    let mut root = col().key("cpu-view").w_full().gap(space::S4);
     root = root.child(section_title("CPU", t));
 
     let overall = &s.stats;
@@ -646,19 +626,12 @@ fn cpu_view(s: &AppState, t: tok::Theme) -> El {
         "Overall CPU",
         format!("{:.1}%", overall.cpu_percent),
         (overall.cpu_percent / 100.0).clamp(0.0, 1.0),
-        Color {
-            r: 0.34,
-            g: 0.74,
-            b: 0.45,
-            a: 1.0,
-        },
+        design::CPU,
         t,
     ));
 
     root = root.child(
-        text("Per-core utilization")
-            .font(type_::TITLE)
-            .color(t.text),
+        design::heading("Per-core utilization", t.text),
     );
 
     let mut cores = col().key("cores").w_full().gap(space::S2);
@@ -677,7 +650,7 @@ fn cpu_view(s: &AppState, t: tok::Theme) -> El {
     root
 }
 
-fn core_row(i: usize, usage: f32, ratio: f32, t: tok::Theme) -> El {
+fn core_row(i: usize, usage: f32, ratio: f32, t: Theme) -> El {
     row()
         .key(format!("core-{i}"))
         .w_full()
@@ -693,12 +666,7 @@ fn core_row(i: usize, usage: f32, ratio: f32, t: tok::Theme) -> El {
         .child(
             bar(
                 ratio,
-                Color {
-                    r: 0.36,
-                    g: 0.67,
-                    b: 0.90,
-                    a: 1.0,
-                },
+                design::MEMORY,
                 t,
             )
             .grow(1.0),
@@ -711,7 +679,7 @@ fn core_row(i: usize, usage: f32, ratio: f32, t: tok::Theme) -> El {
         )
 }
 
-fn processes_view(s: &AppState, t: tok::Theme) -> El {
+fn processes_view(s: &AppState, t: Theme) -> El {
     let mut root = col().key("processes-view").w_full().gap(space::S3);
     root = root.child(
         row()
@@ -771,7 +739,7 @@ fn processes_view(s: &AppState, t: tok::Theme) -> El {
         .color(t.text_secondary),
     );
 
-    let mut table = col().key("proc-table").w_full().gap(2.0);
+    let mut table = col().key("proc-table").w_full().gap(space::TIGHT);
     table = table.child(
         row()
             .key("proc-cols")
@@ -825,9 +793,9 @@ fn processes_view(s: &AppState, t: tok::Theme) -> El {
                 text(format!("{label} ({count})"))
                     .key(format!("group-{label}"))
                     .font(type_::LABEL)
-                    .color(tok::accent(0, true))
+                    .color(design::ACCENT)
                     .px(space::S2)
-                    .py(4.0),
+                    .py(space::S1),
             );
             last_group = Some(p.group);
         }
@@ -846,7 +814,7 @@ fn processes_view(s: &AppState, t: tok::Theme) -> El {
     root
 }
 
-fn process_row(p: &ProcessEntry, selected: bool, index: usize, t: tok::Theme) -> El {
+fn process_row(p: &ProcessEntry, selected: bool, index: usize, t: Theme) -> El {
     let bg = if selected { t.indicator } else { t.card };
     let group_mark = match p.group {
         ProcessGroup::Application => "●",
@@ -914,12 +882,12 @@ fn process_row(p: &ProcessEntry, selected: bool, index: usize, t: tok::Theme) ->
         )
 }
 
-fn status_bar(s: &AppState, t: tok::Theme) -> El {
+fn status_bar(s: &AppState, t: Theme) -> El {
     row()
         .key("status")
         .h(32.0)
         .w_full()
-        .px(16.0)
+        .px(space::S4)
         .center_y()
         .justify_between()
         .fill(t.card)
@@ -941,71 +909,63 @@ fn status_bar(s: &AppState, t: tok::Theme) -> El {
         )
 }
 
-fn section_title(title: &str, t: tok::Theme) -> El {
-    text(title.to_string()).font(type_::TITLE).color(t.text)
+fn section_title(title: &str, t: Theme) -> El {
+    design::heading(title, t.text)
 }
 
-fn info_card(label: &str, value: String, t: tok::Theme) -> El {
-    col()
-        .key(format!("info-{label}"))
+fn info_card(label: &str, value: String, t: Theme) -> El {
+    design::panel(format!("info-{label}"))
         .grow(1.0)
         .min_w(0.0)
         .h(72.0)
         .px(space::S3)
         .py(space::S2)
         .gap(space::S1)
-        .radius(radius::MD)
-        .fill(t.card)
-        .child(
-            text(label.to_string())
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        )
-        .child(text(value).font(type_::BODY).color(t.text))
+        .child(design::label(label.to_string(), t.text_secondary))
+        .child(design::body(value, t.text))
 }
 
-fn gauge_card(label: &str, detail: String, ratio: f32, color: Color, t: tok::Theme) -> El {
-    col()
-        .key(format!("gauge-{label}"))
+fn gauge_card(label: &str, detail: String, ratio: f32, color: Color, t: Theme) -> El {
+    design::panel(format!("gauge-{label}"))
         .grow(1.0)
         .min_w(0.0)
         .px(space::S3)
         .py(space::S3)
         .gap(space::S2)
-        .radius(radius::MD)
-        .fill(t.card)
         .child(
             row()
                 .w_full()
                 .justify_between()
-                .child(
-                    text(label.to_string())
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                )
-                .child(text(detail).font(type_::LABEL).color(t.text)),
+                .child(design::label(label.to_string(), t.text_secondary))
+                .child(design::label(detail, t.text)),
         )
         .child(bar(ratio, color, t))
 }
 
-fn bar(ratio: f32, color: Color, t: tok::Theme) -> El {
+fn bar(ratio: f32, color: Color, t: Theme) -> El {
     let ratio = ratio.clamp(0.0, 1.0);
     let filled = ratio.max(0.0001);
     let empty = (1.0 - ratio).max(0.0001);
     row()
-        .h(8.0)
+        .h(design::BAR_HEIGHT)
         .w_full()
-        .radius(4.0)
+        .radius(radius::XS)
         .fill(t.control_off)
-        .child(el().h(8.0).radius(4.0).fill(color).grow(filled))
-        .child(el().h(8.0).grow(empty))
+        .child(
+            el()
+                .h(design::BAR_HEIGHT)
+                .radius(radius::XS)
+                .fill(color)
+                .grow(filled),
+        )
+        .child(el().h(design::BAR_HEIGHT).grow(empty))
 }
 
 fn action_button(
     key: &str,
     label: &str,
     primary: bool,
-    t: tok::Theme,
+    t: Theme,
     action: impl Fn(&mut AppState) + 'static,
 ) -> El {
     el().key(key.to_string())
@@ -1016,9 +976,13 @@ fn action_button(
         .px(space::S3)
         .center()
         .radius(radius::MD)
-        .fill(if primary { accent() } else { t.control_off })
+        .fill(if primary {
+            design::ACCENT
+        } else {
+            t.control_off
+        })
         .hover(if primary {
-            accent().alpha(0.88)
+            design::ACCENT.alpha(0.88)
         } else {
             t.hover
         })
@@ -1027,7 +991,11 @@ fn action_button(
         .child(
             text(label.to_string())
                 .font(type_::LABEL)
-                .color(if primary { Color::WHITE } else { t.text })
+                .color(if primary {
+                    design::TEXT_ON_ACCENT
+                } else {
+                    t.text
+                })
                 .a11y_hidden(),
         )
 }
@@ -1069,7 +1037,7 @@ pub fn run() {
     });
 
     App::new(spec)
-        .titlebar(Titlebar::new(44.0))
+        .titlebar(Titlebar::new(design::TITLEBAR_HEIGHT))
         .init(move || AppState::new(init_waker))
         .run();
 }
